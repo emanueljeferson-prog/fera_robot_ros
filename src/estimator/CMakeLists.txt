@@ -9,12 +9,14 @@ find_package(ament_cmake REQUIRED)
 find_package(rclcpp REQUIRED)
 find_package(robot_interfaces REQUIRED)
 find_package(persistence REQUIRED)
+find_package(yaml-cpp REQUIRED)
 
 add_executable(estimator_node
   src/estimator_node.cpp
   src/kalman_filter.cpp
 )
 ament_target_dependencies(estimator_node rclcpp robot_interfaces)
+target_link_libraries(estimator_node yaml-cpp)
 target_include_directories(estimator_node PRIVATE
   ${CMAKE_CURRENT_SOURCE_DIR}/../persistence
 )

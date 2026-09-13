@@ -1,15 +1,14 @@
 #include "estimator_node.hpp"
+#include <yaml-cpp/yaml.h>
 
 EstimatorNode::EstimatorNode() : Node("estimator_node") {
+    const auto configuration_file = this->declare_parameter<std::string>(
+        "configurations_file", "configurations.yaml");
+    configuration_received_ = loadConfigurations(configuration_file);
+
     subscription_sensor_data_ = this->create_subscription<robot_interfaces::msg::SensorData>(
         "sensor_data", 10,
         std::bind(&EstimatorNode::sensorDataCallback, this, std::placeholders::_1));
-
-    auto configuration_qos = rclcpp::QoS(rclcpp::KeepLast(1));
-    configuration_qos.transient_local();
-    subscription_configurations_ = this->create_subscription<robot_interfaces::msg::Configurations>(
-        "configurations", configuration_qos,
-        std::bind(&EstimatorNode::configurationsCallback, this, std::placeholders::_1));
 }
 
 EstimatorNode::~EstimatorNode() {}
@@ -31,41 +30,58 @@ void EstimatorNode::sensorDataCallback(const robot_interfaces::msg::SensorData::
     processSensorData();
 }
 
-void EstimatorNode::configurationsCallback(const robot_interfaces::msg::Configurations::SharedPtr msg) {
-    sensorData.configuration_data.accel_offset_x = msg->accel_offset_x;
-    sensorData.configuration_data.accel_offset_y = msg->accel_offset_y;
-    sensorData.configuration_data.accel_offset_z = msg->accel_offset_z;
-    sensorData.configuration_data.gyro_offset_x = msg->gyro_offset_x;
-    sensorData.configuration_data.gyro_offset_y = msg->gyro_offset_y;
-    sensorData.configuration_data.gyro_offset_z = msg->gyro_offset_z;
-    sensorData.configuration_data.mag_offset_x = msg->mag_offset_x;
-    sensorData.configuration_data.mag_offset_y = msg->mag_offset_y;
-    sensorData.configuration_data.mag_offset_z = msg->mag_offset_z;
-    sensorData.configuration_data.accel_scale = msg->accel_scale;
-    sensorData.configuration_data.gyro_scale = msg->gyro_scale;
-    sensorData.configuration_data.mag_scale = msg->mag_scale;
-    sensorData.configuration_data.gnss_reference_lat = msg->gnss_reference_lat;
-    sensorData.configuration_data.gnss_reference_lon = msg->gnss_reference_lon;
-    sensorData.configuration_data.gnss_reference_alt = msg->gnss_reference_alt;
-    sensorData.configuration_data.semi_major_axis = msg->semi_major_axis;
-    sensorData.configuration_data.semi_minor_axis = msg->semi_minor_axis;
-    sensorData.configuration_data.eccentricity = msg->eccentricity;
-    sensorData.configuration_data.flattening = msg->flattening;
-    sensorData.configuration_data.gravity = msg->gravity;
-    sensorData.configuration_data.magnetic_declination = msg->magnetic_declination;
-    sensorData.configuration_data.magnetic_inclination = msg->magnetic_inclination;
-    sensorData.configuration_data.magnetic_field_strength = msg->magnetic_field_strength;
-    sensorData.configuration_data.scale_factor_encoder = msg->scale_factor_encoder;
-    configuration_received_ = true;
-    RCLCPP_INFO(this->get_logger(), "Configuracoes recebidas: accel_scale=%.6f, gyro_scale=%.6f",
-        msg->accel_scale, msg->gyro_scale);
+bool EstimatorNode::loadConfigurations(const std::string& configuration_file) {
+    try {
+        const auto yaml = YAML::LoadFile(configuration_file);
+        auto read = [&yaml](const char* name) {
+            const auto value = yaml[name];
+            if (!value) {
+                throw std::runtime_error(std::string("Campo ausente: ") + name);
+            }
+            return value.as<double>();
+        };
+
+        auto& config = sensorData.configuration_data;
+        config.accel_offset_x = read("accel_offset_x");
+        config.accel_offset_y = read("accel_offset_y");
+        config.accel_offset_z = read("accel_offset_z");
+        config.gyro_offset_x = read("gyro_offset_x");
+        config.gyro_offset_y = read("gyro_offset_y");
+        config.gyro_offset_z = read("gyro_offset_z");
+        config.mag_offset_x = read("mag_offset_x");
+        config.mag_offset_y = read("mag_offset_y");
+        config.mag_offset_z = read("mag_offset_z");
+        config.accel_scale = read("accel_scale");
+        config.gyro_scale = read("gyro_scale");
+        config.mag_scale = read("mag_scale");
+        config.gnss_reference_lat = read("gnss_reference_lat");
+        config.gnss_reference_lon = read("gnss_reference_lon");
+        config.gnss_reference_alt = read("gnss_reference_alt");
+        config.semi_major_axis = read("semi_major_axis");
+        config.semi_minor_axis = read("semi_minor_axis");
+        config.eccentricity = read("eccentricity");
+        config.flattening = read("flattening");
+        config.gravity = read("gravity");
+        config.magnetic_declination = read("magnetic_declination");
+        config.magnetic_inclination = read("magnetic_inclination");
+        config.magnetic_field_strength = read("magnetic_field_strength");
+        config.scale_factor_encoder_right = read("scale_factor_encoder_right");
+        config.scale_factor_encoder_left = read("scale_factor_encoder_left");
+        RCLCPP_INFO(this->get_logger(), "Configuracoes carregadas de %s", configuration_file.c_str());
+        return true;
+    } catch (const YAML::Exception& error) {
+        RCLCPP_ERROR(this->get_logger(), "Falha ao carregar %s: %s", configuration_file.c_str(), error.what());
+    } catch (const std::exception& error) {
+        RCLCPP_ERROR(this->get_logger(), "Configuracao invalida em %s: %s", configuration_file.c_str(), error.what());
+    }
+    return false;
 }
 
 void EstimatorNode::processSensorData() {
     if (!configuration_received_) {
         RCLCPP_WARN_THROTTLE(
             this->get_logger(), *this->get_clock(), 5000,
-            "Aguardando a mensagem /configurations antes de processar sensores");
+            "Configuracoes nao foram carregadas; processamento interrompido");
         return;
     }
     float accel_x = (static_cast<float>(sensorData.imu_data.accel_x) - sensorData.configuration_data.accel_offset_x) / sensorData.configuration_data.accel_scale;

@@ -1,0 +1,2 @@
+https://github.com/emanueljeferson-prog/fera_robot_ros
+ros2 topic pub --once /speed_cmd robot_interfaces/msg/SpeedCmd "{address: 0, motor_cmd_right: 500.0, motor_cmd_left: 500.0}"

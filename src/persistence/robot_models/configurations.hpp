@@ -27,7 +27,8 @@ struct configurations {
     double magnetic_declination;
     double magnetic_inclination;
     double magnetic_field_strength;
-    double scale_factor_encoder;
+    double scale_factor_encoder_right;
+    double scale_factor_encoder_left;
 };
 
 }

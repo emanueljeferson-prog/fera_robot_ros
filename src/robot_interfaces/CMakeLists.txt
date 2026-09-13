@@ -18,7 +18,6 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/SpeedCmd.msg"
   "msg/SensorData.msg"
   "msg/PointUint16.msg"
-  "msg/Configurations.msg"
   DEPENDENCIES geometry_msgs builtin_interfaces
 )
 
