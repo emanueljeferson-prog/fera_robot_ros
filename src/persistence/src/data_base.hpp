@@ -1,3 +1,4 @@
+#pragma once
 #include <string>
 #include "sqlite3.h"
 #include "robot_models/imu.hpp"

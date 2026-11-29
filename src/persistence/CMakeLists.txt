@@ -10,16 +10,22 @@ find_package(ament_cmake REQUIRED)
 find_package(rclcpp REQUIRED)
 find_package(robot_interfaces REQUIRED)
 
-add_executable(persistence_node
+add_executable(persistence
   src/persistence_node.cpp
   src/data_base.cpp
 )
-target_include_directories(persistence_node PRIVATE
-  ${CMAKE_CURRENT_SOURCE_DIR}
-)
-ament_target_dependencies(persistence_node rclcpp robot_interfaces)
-target_link_libraries(persistence_node sqlite3)
-install(TARGETS persistence_node
+#target_include_directories(persistence PRIVATE
+#  ${CMAKE_CURRENT_SOURCE_DIR}
+#
+#)
+
+target_include_directories(persistence PUBLIC
+  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/../../utils>
+  $<INSTALL_INTERFACE:include/${PROJECT_NAME}>)
+ament_target_dependencies(persistence rclcpp robot_interfaces)
+target_link_libraries(persistence sqlite3)
+install(TARGETS persistence
   DESTINATION lib/${PROJECT_NAME}
 )
 

@@ -1,4 +1,5 @@
 #pragma once 
+#include <array>
 #include <cstdint>
 
 namespace robot_models {
@@ -16,6 +17,7 @@ struct configurations {
     double accel_scale;
     double gyro_scale;
     double mag_scale;
+    std::array<std::array<double, 3>, 3> mag_soft_iron_matrix;
     double gnss_reference_lat;
     double gnss_reference_lon;
     double gnss_reference_alt;

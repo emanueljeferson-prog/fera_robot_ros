@@ -1,6 +1,6 @@
+#pragma once
 #include <queue>
 #include "rclcpp/rclcpp.hpp"
-#include "robot_interfaces/msg/configurations.hpp"
 #include "robot_interfaces/msg/sensor_data.hpp"
 #include "data_base.hpp"
 #include "robot_models/sensor_data.hpp"
