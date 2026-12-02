@@ -2,15 +2,53 @@
 
 PersistenceNode::PersistenceNode() : Node("persistence_node"), running_(true) {
     db = std::make_unique<Database>();
-    worker_ = std::thread(&PersistenceNode::databaseWorker, this);
     if (!db->connectDatabase("robot_data.db")) {
-        RCLCPP_ERROR(this->get_logger(), "Failed to connect to the database.");
-        rclcpp::shutdown();
+        throw std::runtime_error("Failed to connect to robot_data.db");
     }
-    subscription_ = 
-        this->create_subscription<robot_interfaces
-        ::msg
-        ::SensorData>("sensor_data", 10, std::bind(&PersistenceNode::sensorDataCallback, this, std::placeholders::_1));
+    imuConfigurationsAvailable_ = db->getImuConfigurations(imuConfigurations_);
+    imuConfigurationsService_ = this->create_service<robot_interfaces::srv::GetImuConfigurations>(
+        "get_imu_configurations",
+        std::bind(
+            &PersistenceNode::getImuConfigurations, this,
+            std::placeholders::_1, std::placeholders::_2));
+    //subscription_ =
+    //    this->create_subscription<robot_interfaces
+    //    ::msg
+    //    ::SensorData>("sensor_data", 10, std::bind(&PersistenceNode::sensorDataCallback, this, std::placeholders::_1));
+    //worker_ = std::thread(&PersistenceNode::databaseWorker, this);
+}
+
+void PersistenceNode::getImuConfigurations(
+    const std::shared_ptr<robot_interfaces::srv::GetImuConfigurations::Request> request,
+    std::shared_ptr<robot_interfaces::srv::GetImuConfigurations::Response> response) {
+    (void)request;
+    response->success = imuConfigurationsAvailable_;
+    if (!imuConfigurationsAvailable_) {
+        response->message = "IMU configurations unavailable; initialize the database with create_db.py";
+        return;
+    }
+
+    response->message = "IMU configurations loaded";
+    response->accel_offset_x = imuConfigurations_.accel_offset_x;
+    response->accel_offset_y = imuConfigurations_.accel_offset_y;
+    response->accel_offset_z = imuConfigurations_.accel_offset_z;
+    response->accel_scale = imuConfigurations_.accel_scale;
+    response->gyro_offset_x = imuConfigurations_.gyro_offset_x;
+    response->gyro_offset_y = imuConfigurations_.gyro_offset_y;
+    response->gyro_offset_z = imuConfigurations_.gyro_offset_z;
+    response->gyro_scale = imuConfigurations_.gyro_scale;
+    response->mag_offset_x = imuConfigurations_.mag_offset_x;
+    response->mag_offset_y = imuConfigurations_.mag_offset_y;
+    response->mag_offset_z = imuConfigurations_.mag_offset_z;
+    response->mag_scale = imuConfigurations_.mag_scale;
+    for (std::size_t row = 0; row < 3; ++row) {
+        for (std::size_t column = 0; column < 3; ++column) {
+            response->mag_soft_iron_matrix[row * 3 + column] =
+                imuConfigurations_.mag_soft_iron_matrix[row][column];
+            response->mag_measurement_covariance[row * 3 + column] =
+                imuConfigurations_.mag_measurement_covariance[row][column];
+        }
+    }
 }
 
 PersistenceNode::~PersistenceNode() {
@@ -66,8 +104,14 @@ void PersistenceNode::databaseWorker() {
 
 int main(int argc, char* argv[]) {
     rclcpp::init(argc, argv);
-    auto node = std::make_shared<PersistenceNode>();
-    rclcpp::spin(node);
+    try {
+        auto node = std::make_shared<PersistenceNode>();
+        rclcpp::spin(node);
+    } catch (const std::exception& error) {
+        RCLCPP_FATAL(rclcpp::get_logger("persistence_node"), "%s", error.what());
+        rclcpp::shutdown();
+        return 1;
+    }
     rclcpp::shutdown();
     return 0;
 }

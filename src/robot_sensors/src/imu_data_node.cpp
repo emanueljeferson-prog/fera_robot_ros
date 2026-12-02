@@ -1,114 +1,88 @@
 #include "imu_data_node.hpp"
 
-#include <ament_index_cpp/get_package_share_directory.hpp>
-#include <cmath>
-#include <stdexcept>
-#include <string>
-#include <yaml-cpp/yaml.h>
+#include <chrono>
+#include <functional>
 
-namespace {
-
-double readFiniteDouble(const YAML::Node & value_node, const std::string & name) {
-  const double value = value_node.as<double>();
-  if (!std::isfinite(value)) {
-    throw std::runtime_error("Configuration value must be finite: " + name);
-  }
-  return value;
+ImuDataNode::ImuDataNode(): Node("imu_data_node"), configured(false) {
+  imuConfigurationsClient_ = this->create_client<robot_interfaces::srv::GetImuConfigurations>("get_imu_configurations");
+  configurationRequestTimer_ = this->create_wall_timer(std::chrono::seconds(1), std::bind(&ImuDataNode::requestImuConfigurations, this));
+  subscription_ = this->create_subscription<robot_interfaces::msg::SensorData>("sensor_data", 10, std::bind(&ImuDataNode::sensorDataCallback, this, std::placeholders::_1));
+  publisher_ = this->create_publisher<robot_interfaces::msg::ImuData>("imu_data", 10);
+  RCLCPP_INFO(this->get_logger(), "IMU data node started; waiting for get_imu_configurations service");
 }
 
-robot_models::configurations loadConfigurations(const std::string & path) {
-  const YAML::Node values = YAML::LoadFile(path);
-  if (!values.IsMap()) {
-    throw std::runtime_error("Configuration file must contain a YAML map");
+void ImuDataNode::requestImuConfigurations() {
+  if (!imuConfigurationsClient_->service_is_ready()) {
+    RCLCPP_DEBUG(this->get_logger(), "Waiting for get_imu_configurations service...");
+    return;
   }
 
-  robot_models::configurations config{};
-  config.accel_offset_x = readFiniteDouble(values["accel_offset_x"], "accel_offset_x");
-  config.accel_offset_y = readFiniteDouble(values["accel_offset_y"], "accel_offset_y");
-  config.accel_offset_z = readFiniteDouble(values["accel_offset_z"], "accel_offset_z");
-  config.gyro_offset_x = readFiniteDouble(values["gyro_offset_x"], "gyro_offset_x");
-  config.gyro_offset_y = readFiniteDouble(values["gyro_offset_y"], "gyro_offset_y");
-  config.gyro_offset_z = readFiniteDouble(values["gyro_offset_z"], "gyro_offset_z");
-  config.mag_offset_x = readFiniteDouble(values["mag_offset_x"], "mag_offset_x");
-  config.mag_offset_y = readFiniteDouble(values["mag_offset_y"], "mag_offset_y");
-  config.mag_offset_z = readFiniteDouble(values["mag_offset_z"], "mag_offset_z");
-  config.accel_scale = readFiniteDouble(values["accel_scale"], "accel_scale");
-  config.gyro_scale = readFiniteDouble(values["gyro_scale"], "gyro_scale");
-  config.mag_scale = readFiniteDouble(values["mag_scale"], "mag_scale");
-  config.gnss_reference_lat =
-    readFiniteDouble(values["gnss_reference_lat"], "gnss_reference_lat");
-  config.gnss_reference_lon =
-    readFiniteDouble(values["gnss_reference_lon"], "gnss_reference_lon");
-  config.gnss_reference_alt =
-    readFiniteDouble(values["gnss_reference_alt"], "gnss_reference_alt");
-  config.semi_major_axis =
-    readFiniteDouble(values["semi_major_axis"], "semi_major_axis");
-  config.semi_minor_axis =
-    readFiniteDouble(values["semi_minor_axis"], "semi_minor_axis");
-  config.eccentricity = readFiniteDouble(values["eccentricity"], "eccentricity");
-  config.flattening = readFiniteDouble(values["flattening"], "flattening");
-  config.gravity = readFiniteDouble(values["gravity"], "gravity");
-  config.magnetic_declination =
-    readFiniteDouble(values["magnetic_declination"], "magnetic_declination");
-  config.magnetic_inclination =
-    readFiniteDouble(values["magnetic_inclination"], "magnetic_inclination");
-  config.magnetic_field_strength =
-    readFiniteDouble(values["magnetic_field_strength"], "magnetic_field_strength");
-  config.scale_factor_encoder_right =
-    readFiniteDouble(values["scale_factor_encoder_right"], "scale_factor_encoder_right");
-  config.scale_factor_encoder_left =
-    readFiniteDouble(values["scale_factor_encoder_left"], "scale_factor_encoder_left");
-
-  if (config.accel_scale == 0.0 || config.gyro_scale == 0.0 || config.mag_scale == 0.0) {
-    throw std::runtime_error("Configuration scales must not be zero");
-  }
-
-  const YAML::Node matrix = values["mag_soft_iron_matrix"];
-  if (matrix) {
-    if (!matrix.IsSequence() || matrix.size() != 3) {
-      throw std::runtime_error("mag_soft_iron_matrix must be a 3x3 matrix");
-    }
-    for (std::size_t row = 0; row < 3; ++row) {
-      if (!matrix[row].IsSequence() || matrix[row].size() != 3) {
-        throw std::runtime_error("mag_soft_iron_matrix must be a 3x3 matrix");
+  auto request = std::make_shared<robot_interfaces::srv::GetImuConfigurations::Request>();
+  configurationRequestTimer_->cancel();
+  imuConfigurationsClient_->async_send_request(
+    request,
+    [this](
+      rclcpp::Client<robot_interfaces::srv::GetImuConfigurations>::SharedFuture future) {
+      const auto response = future.get();
+      if (!response->success) {
+        RCLCPP_ERROR(
+          this->get_logger(), "Failed to get IMU configurations: %s",
+          response->message.c_str());
+        return;
       }
-      for (std::size_t column = 0; column < 3; ++column) {
-        config.mag_soft_iron_matrix[row][column] =
-          readFiniteDouble(
-            matrix[row][column],
-            "mag_soft_iron_matrix[" + std::to_string(row) + "][" +
-              std::to_string(column) + "]");
+
+      configurations_.accel_offset_x = response->accel_offset_x;
+      configurations_.accel_offset_y = response->accel_offset_y;
+      configurations_.accel_offset_z = response->accel_offset_z;
+      configurations_.accel_scale = response->accel_scale;
+      configurations_.gyro_offset_x = response->gyro_offset_x;
+      configurations_.gyro_offset_y = response->gyro_offset_y;
+      configurations_.gyro_offset_z = response->gyro_offset_z;
+      configurations_.gyro_scale = response->gyro_scale;
+      configurations_.mag_offset_x = response->mag_offset_x;
+      configurations_.mag_offset_y = response->mag_offset_y;
+      configurations_.mag_offset_z = response->mag_offset_z;
+      configurations_.mag_scale = response->mag_scale;
+      for (std::size_t row = 0; row < 3; ++row) {
+        for (std::size_t column = 0; column < 3; ++column) {
+          configurations_.mag_soft_iron_matrix[row][column] =
+            response->mag_soft_iron_matrix[row * 3 + column];
+          configurations_.mag_measurement_covariance[row][column] =
+            response->mag_measurement_covariance[row * 3 + column];
+        }
       }
-    }
-  } else {
-    config.mag_soft_iron_matrix = {{
-      {{1.0 / config.mag_scale, 0.0, 0.0}},
-      {{0.0, 1.0 / config.mag_scale, 0.0}},
-      {{0.0, 0.0, 1.0 / config.mag_scale}}
-    }};
-  }
-  return config;
-}
-
-}  // namespace
-
-ImuDataNode::ImuDataNode(): Node("imu_data_node") {
-  const std::string default_config_path =
-    ament_index_cpp::get_package_share_directory("robot_sensors") + "/configurations.yaml";
-  const std::string config_path =
-    this->declare_parameter<std::string>("configurations_file", default_config_path);
-  try {
-    configurations_ = loadConfigurations(config_path);
-  } catch (const std::exception & error) {
-    RCLCPP_FATAL(
-      this->get_logger(), "Failed to load configurations from '%s': %s",
-      config_path.c_str(), error.what());
-    throw;
-  }
-  RCLCPP_INFO(this->get_logger(), "Configurations loaded from '%s'", config_path.c_str());
-
-  subscription_ = this->create_subscription<robot_interfaces::msg::SensorData>(
-    "sensor_data", 10, std::bind(&ImuDataNode::sensorDataCallback, this, std::placeholders::_1));
+      RCLCPP_INFO(this->get_logger(), "%s", response->message.c_str());
+      RCLCPP_INFO(
+        this->get_logger(),
+        "IMU configurations: accel_offset=(%.6f, %.6f, %.6f), "
+        "accel_scale=%.6f, gyro_offset=(%.6f, %.6f, %.6f), "
+        "gyro_scale=%.6f, mag_offset=(%.6f, %.6f, %.6f), mag_scale=%.6f",
+        configurations_.accel_offset_x,
+        configurations_.accel_offset_y,
+        configurations_.accel_offset_z,
+        configurations_.accel_scale,
+        configurations_.gyro_offset_x,
+        configurations_.gyro_offset_y,
+        configurations_.gyro_offset_z,
+        configurations_.gyro_scale,
+        configurations_.mag_offset_x,
+        configurations_.mag_offset_y,
+        configurations_.mag_offset_z,
+        configurations_.mag_scale);
+      RCLCPP_INFO(
+        this->get_logger(),
+        "Mag soft-iron matrix=[[%.6f, %.6f, %.6f], [%.6f, %.6f, %.6f], [%.6f, %.6f, %.6f]]",
+        configurations_.mag_soft_iron_matrix[0][0],
+        configurations_.mag_soft_iron_matrix[0][1],
+        configurations_.mag_soft_iron_matrix[0][2],
+        configurations_.mag_soft_iron_matrix[1][0],
+        configurations_.mag_soft_iron_matrix[1][1],
+        configurations_.mag_soft_iron_matrix[1][2],
+        configurations_.mag_soft_iron_matrix[2][0],
+        configurations_.mag_soft_iron_matrix[2][1],
+        configurations_.mag_soft_iron_matrix[2][2]);
+    });
+    configured = true;
 }
 
 ImuDataNode::~ImuDataNode() {
@@ -116,13 +90,53 @@ ImuDataNode::~ImuDataNode() {
 }
 
 void ImuDataNode::sensorDataCallback(const robot_interfaces::msg::SensorData::SharedPtr msg) {
-  // Process the received sensor data message
-  RCLCPP_INFO(this->get_logger(), "Received sensor data: timestamp=%u.%u, accel=(%u, %u, %u), gyro=(%u, %u, %u), mag=(%u, %u, %u)",
-              msg->timestamp.sec, msg->timestamp.nanosec,
-              msg->accel.x, msg->accel.y, msg->accel.z,
-              msg->gyro.x, msg->gyro.y, msg->gyro.z,
-              msg->mag.x, msg->mag.y, msg->mag.z);
+  if(!configured) {
+    RCLCPP_WARN(this->get_logger(), "IMU data received before configurations were set; ignoring data");
+    return;
+  }
 
+  double accel_x = -((double)msg->accel.x - configurations_.accel_offset_x) / configurations_.accel_scale;
+  double accel_y = ((double)msg->accel.y - configurations_.accel_offset_y) / configurations_.accel_scale;
+  double accel_z = -((double)msg->accel.z - configurations_.accel_offset_z) / configurations_.accel_scale;
+
+  double gyro_x = -((double)msg->gyro.x - configurations_.gyro_offset_x) / configurations_.gyro_scale;
+  double gyro_y = ((double)msg->gyro.y - configurations_.gyro_offset_y) / configurations_.gyro_scale;
+  double gyro_z = -((double)msg->gyro.z - configurations_.gyro_offset_z) / configurations_.gyro_scale;
+
+  double mdx = -((double)msg->mag.x - configurations_.mag_offset_x)  / configurations_.mag_scale;
+  double mdy = ((double)msg->mag.y - configurations_.mag_offset_y)  / configurations_.mag_scale;
+  double mdz = ((double)msg->mag.z - configurations_.mag_offset_z)  / configurations_.mag_scale;
+
+  double mag_x = configurations_.mag_soft_iron_matrix[0][0] * mdx +
+                 configurations_.mag_soft_iron_matrix[0][1] * mdy +
+                 configurations_.mag_soft_iron_matrix[0][2] * mdz;
+  double mag_y = configurations_.mag_soft_iron_matrix[1][0] * mdx +
+                 configurations_.mag_soft_iron_matrix[1][1] * mdy +
+                 configurations_.mag_soft_iron_matrix[1][2] * mdz;
+  double mag_z = configurations_.mag_soft_iron_matrix[2][0] * mdx +
+                 configurations_.mag_soft_iron_matrix[2][1] * mdy +
+                 configurations_.mag_soft_iron_matrix[2][2] * mdz;
+
+  double roll = atan2(accel_y, accel_z);
+  double pitch = atan2(-accel_x, sqrt(accel_y * accel_y + accel_z * accel_z));
+  double yaw = atan2(mag_y, mag_x);
+  if(yaw < 0) {
+    yaw += 2 * M_PI;
+  }
+  // rol pitch and yaw are in radians, you can convert them to degrees if needed
+  RCLCPP_INFO(this->get_logger(), "IMU data: roll=%.6f, pitch=%.6f, yaw=%.6f", roll, pitch, yaw);
+  auto imuDataMsg = robot_interfaces::msg::ImuData();
+  imuDataMsg.timestamp = msg->timestamp;
+  imuDataMsg.accel.x = accel_x;
+  imuDataMsg.accel.y = accel_y;
+  imuDataMsg.accel.z = accel_z;
+  imuDataMsg.gyro.x = gyro_x;
+  imuDataMsg.gyro.y = gyro_y;
+  imuDataMsg.gyro.z = gyro_z;
+  imuDataMsg.mag.x = mag_x;
+  imuDataMsg.mag.y = mag_y;
+  imuDataMsg.mag.z = mag_z;
+  publisher_->publish(imuDataMsg);
 }
 
 int main(int argc, char ** argv)

@@ -20,6 +20,63 @@ bool Database::connectDatabase(const std::string& dbPath) {
     return true;
 }
 
+bool Database::getImuConfigurations(robot_models::configurations& config) {
+    const char* sql =
+        "SELECT accel_offset_x, accel_offset_y, accel_offset_z, accel_scale, "
+        "gyro_offset_x, gyro_offset_y, gyro_offset_z, gyro_scale, "
+        "mag_offset_x, mag_offset_y, mag_offset_z, mag_scale, "
+        "mag_soft_iron_00, mag_soft_iron_01, mag_soft_iron_02, "
+        "mag_soft_iron_10, mag_soft_iron_11, mag_soft_iron_12, "
+        "mag_soft_iron_20, mag_soft_iron_21, mag_soft_iron_22, "
+        "mag_measurement_covariance_00, mag_measurement_covariance_01, "
+        "mag_measurement_covariance_02, mag_measurement_covariance_10, "
+        "mag_measurement_covariance_11, mag_measurement_covariance_12, "
+        "mag_measurement_covariance_20, mag_measurement_covariance_21, "
+        "mag_measurement_covariance_22 "
+        "FROM configurations WHERE id = 1;";
+    sqlite3_stmt* statement = nullptr;
+    if (sqlite3_prepare_v2(db, sql, -1, &statement, nullptr) != SQLITE_OK) {
+        RCLCPP_ERROR(
+            rclcpp::get_logger("Database"), "Failed to query IMU configurations: %s",
+            sqlite3_errmsg(db));
+        return false;
+    }
+
+    const int result = sqlite3_step(statement);
+    if (result != SQLITE_ROW) {
+        RCLCPP_ERROR(
+            rclcpp::get_logger("Database"), "No IMU configuration found: %s",
+            result == SQLITE_DONE ? "run create_db.py to initialize the database" :
+            sqlite3_errmsg(db));
+        sqlite3_finalize(statement);
+        return false;
+    }
+
+    config.accel_offset_x = sqlite3_column_double(statement, 0);
+    config.accel_offset_y = sqlite3_column_double(statement, 1);
+    config.accel_offset_z = sqlite3_column_double(statement, 2);
+    config.accel_scale = sqlite3_column_double(statement, 3);
+    config.gyro_offset_x = sqlite3_column_double(statement, 4);
+    config.gyro_offset_y = sqlite3_column_double(statement, 5);
+    config.gyro_offset_z = sqlite3_column_double(statement, 6);
+    config.gyro_scale = sqlite3_column_double(statement, 7);
+    config.mag_offset_x = sqlite3_column_double(statement, 8);
+    config.mag_offset_y = sqlite3_column_double(statement, 9);
+    config.mag_offset_z = sqlite3_column_double(statement, 10);
+    config.mag_scale = sqlite3_column_double(statement, 11);
+    for (std::size_t row = 0; row < 3; ++row) {
+        for (std::size_t column = 0; column < 3; ++column) {
+            config.mag_soft_iron_matrix[row][column] =
+                sqlite3_column_double(statement, 12 + row * 3 + column);
+            config.mag_measurement_covariance[row][column] =
+                sqlite3_column_double(statement, 21 + row * 3 + column);
+        }
+    }
+
+    sqlite3_finalize(statement);
+    return true;
+}
+
 void Database::insertImuData(const robot_models::imu& imuData) {
     const char* sql = "INSERT INTO imu "
         "(timestamp_sec, timestamp_nanosec, accel_x, accel_y, accel_z, "

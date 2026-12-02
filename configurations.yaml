@@ -1,10 +1,10 @@
-accel_offset_x: 865.529745042493
-accel_offset_y: -12.6118980169972
-accel_offset_z: 297.4164305949016
+accel_offset_x: 159.1011
+accel_offset_y: 197.2247
+accel_offset_z: -334.0225
 
-gyro_offset_x: -834.71671388102
-gyro_offset_y: 171.161473087819
-gyro_offset_z: 78.3796033994334
+gyro_offset_x: -805.8876
+gyro_offset_y: 169.0281
+gyro_offset_z: -46.8455
 
 # Calibracao do magnetometro: mc = W * (m - b), com b em counts brutos.
 mag_offset_x: 112.42232473874739
@@ -14,6 +14,11 @@ mag_soft_iron_matrix:
   - [0.0037577377168048617, -0.00016775006591077823, 0.000028693838433911577]
   - [-0.00016775006591077845, 0.0034617279652414882, -0.00011471100324903064]
   - [0.000028693838433911604, -0.00011471100324903069, 0.005307210832994432]
+# Covariancia em unidades ao quadrado da saida calibrada do magnetometro.
+mag_measurement_covariance:
+  - [0.0000177582567, 0.00000120329048, -0.00000120333707]
+  - [0.00000120329048, 0.0000265662476, -0.00000622428836]
+  - [-0.00000120333707, -0.00000622428836, 0.000103458411]
 
 accel_scale: 16384.0
 gyro_scale: 131.0

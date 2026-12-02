@@ -55,6 +55,12 @@ MATRIX_FIELDS = tuple(
     for column in range(3)
 )
 
+MAG_MEASUREMENT_COVARIANCE_FIELDS = tuple(
+    f"mag_measurement_covariance_{row}{column}"
+    for row in range(3)
+    for column in range(3)
+)
+
 SCHEMA = {
     "imu": """
         CREATE TABLE IF NOT EXISTS imu (
@@ -136,7 +142,16 @@ SCHEMA = {
             mag_soft_iron_12 REAL NOT NULL,
             mag_soft_iron_20 REAL NOT NULL,
             mag_soft_iron_21 REAL NOT NULL,
-            mag_soft_iron_22 REAL NOT NULL
+            mag_soft_iron_22 REAL NOT NULL,
+            mag_measurement_covariance_00 REAL NOT NULL,
+            mag_measurement_covariance_01 REAL NOT NULL,
+            mag_measurement_covariance_02 REAL NOT NULL,
+            mag_measurement_covariance_10 REAL NOT NULL,
+            mag_measurement_covariance_11 REAL NOT NULL,
+            mag_measurement_covariance_12 REAL NOT NULL,
+            mag_measurement_covariance_20 REAL NOT NULL,
+            mag_measurement_covariance_21 REAL NOT NULL,
+            mag_measurement_covariance_22 REAL NOT NULL
         );
     """,
 }
@@ -201,13 +216,36 @@ def load_configurations(config_path: str | Path) -> dict[str, float]:
                     )
                 values[f"mag_soft_iron_{row_index}{column_index}"] = float(value)
 
+    covariance = configuration.get("mag_measurement_covariance")
+    if not isinstance(covariance, list) or len(covariance) != 3:
+        raise ValueError("mag_measurement_covariance deve ser uma matriz 3x3")
+    for row_index, row in enumerate(covariance):
+        if not isinstance(row, list) or len(row) != 3:
+            raise ValueError("mag_measurement_covariance deve ser uma matriz 3x3")
+        for column_index, value in enumerate(row):
+            if (
+                isinstance(value, bool)
+                or not isinstance(value, (int, float))
+                or not math.isfinite(float(value))
+            ):
+                raise ValueError(
+                    "mag_measurement_covariance deve conter somente números finitos"
+                )
+            values[
+                f"mag_measurement_covariance_{row_index}{column_index}"
+            ] = float(value)
+
     return values
 
 
 def insert_configurations(
     cursor: sqlite3.Cursor, configurations: dict[str, float]
 ) -> None:
-    columns = (*CONFIGURATION_FIELDS, *MATRIX_FIELDS)
+    columns = (
+        *CONFIGURATION_FIELDS,
+        *MATRIX_FIELDS,
+        *MAG_MEASUREMENT_COVARIANCE_FIELDS,
+    )
     placeholders = ", ".join("?" for _ in columns)
     updates = ", ".join(
         f"{column} = excluded.{column}" for column in columns
@@ -220,6 +258,17 @@ def insert_configurations(
         """,
         tuple(configurations[column] for column in columns),
     )
+
+
+def ensure_configuration_columns(cursor: sqlite3.Cursor) -> None:
+    existing_columns = {
+        row[1] for row in cursor.execute("PRAGMA table_info(configurations)")
+    }
+    for column in MAG_MEASUREMENT_COVARIANCE_FIELDS:
+        if column not in existing_columns:
+            cursor.execute(
+                f"ALTER TABLE configurations ADD COLUMN {column} REAL NOT NULL DEFAULT 0.0"
+            )
 
 
 def create_database(
@@ -242,6 +291,7 @@ def create_database(
                 cursor.execute(INDEXES[table_name])
             print(f"[OK] Tabela '{table_name}' criada/verificada.")
 
+        ensure_configuration_columns(cursor)
         insert_configurations(cursor, configurations)
         print(f"[OK] Configurações carregadas de '{configuration_file}'.")
         conn.commit()

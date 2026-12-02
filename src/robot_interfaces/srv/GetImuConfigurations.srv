@@ -1,0 +1,20 @@
+---
+bool success
+string message
+
+float64 accel_offset_x
+float64 accel_offset_y
+float64 accel_offset_z
+float64 accel_scale
+
+float64 gyro_offset_x
+float64 gyro_offset_y
+float64 gyro_offset_z
+float64 gyro_scale
+
+float64 mag_offset_x
+float64 mag_offset_y
+float64 mag_offset_z
+float64 mag_scale
+float64[9] mag_soft_iron_matrix
+float64[9] mag_measurement_covariance

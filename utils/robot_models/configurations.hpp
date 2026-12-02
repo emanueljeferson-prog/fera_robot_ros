@@ -18,6 +18,7 @@ struct configurations {
     double gyro_scale;
     double mag_scale;
     std::array<std::array<double, 3>, 3> mag_soft_iron_matrix;
+    std::array<std::array<double, 3>, 3> mag_measurement_covariance;
     double gnss_reference_lat;
     double gnss_reference_lon;
     double gnss_reference_alt;

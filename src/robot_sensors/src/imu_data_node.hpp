@@ -2,6 +2,8 @@
 #include "rclcpp/rclcpp.hpp"
 #include "robot_models/configurations.hpp"
 #include "robot_interfaces/msg/sensor_data.hpp"
+#include "robot_interfaces/msg/imu_data.hpp"
+#include "robot_interfaces/srv/get_imu_configurations.hpp"
 
 class ImuDataNode: public rclcpp::Node {
 public:
@@ -9,6 +11,11 @@ public:
   ~ImuDataNode();
   void sensorDataCallback(const robot_interfaces::msg::SensorData::SharedPtr msg);
 private:
+  bool configured;
+  void requestImuConfigurations();
   rclcpp::Subscription<robot_interfaces::msg::SensorData>::SharedPtr subscription_;
-  robot_models::configurations configurations_;
+  rclcpp::Publisher<robot_interfaces::msg::ImuData>::SharedPtr publisher_;
+  rclcpp::Client<robot_interfaces::srv::GetImuConfigurations>::SharedPtr imuConfigurationsClient_;
+  rclcpp::TimerBase::SharedPtr configurationRequestTimer_;
+  robot_models::configurations configurations_{};
 };
