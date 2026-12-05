@@ -95,15 +95,15 @@ void ImuDataNode::sensorDataCallback(const robot_interfaces::msg::SensorData::Sh
     return;
   }
 
-  double accel_x = -((double)msg->accel.x - configurations_.accel_offset_x) / configurations_.accel_scale;
+  double accel_x = ((double)msg->accel.x - configurations_.accel_offset_x) / configurations_.accel_scale;
   double accel_y = ((double)msg->accel.y - configurations_.accel_offset_y) / configurations_.accel_scale;
-  double accel_z = -((double)msg->accel.z - configurations_.accel_offset_z) / configurations_.accel_scale;
+  double accel_z = ((double)msg->accel.z - configurations_.accel_offset_z) / configurations_.accel_scale;
 
-  double gyro_x = -((double)msg->gyro.x - configurations_.gyro_offset_x) / configurations_.gyro_scale;
+  double gyro_x = ((double)msg->gyro.x - configurations_.gyro_offset_x) / configurations_.gyro_scale;
   double gyro_y = ((double)msg->gyro.y - configurations_.gyro_offset_y) / configurations_.gyro_scale;
-  double gyro_z = -((double)msg->gyro.z - configurations_.gyro_offset_z) / configurations_.gyro_scale;
+  double gyro_z = ((double)msg->gyro.z - configurations_.gyro_offset_z) / configurations_.gyro_scale;
 
-  double mdx = -((double)msg->mag.x - configurations_.mag_offset_x)  / configurations_.mag_scale;
+  double mdx = ((double)msg->mag.x - configurations_.mag_offset_x)  / configurations_.mag_scale;
   double mdy = ((double)msg->mag.y - configurations_.mag_offset_y)  / configurations_.mag_scale;
   double mdz = ((double)msg->mag.z - configurations_.mag_offset_z)  / configurations_.mag_scale;
 
@@ -136,6 +136,12 @@ void ImuDataNode::sensorDataCallback(const robot_interfaces::msg::SensorData::Sh
   imuDataMsg.mag.x = mag_x;
   imuDataMsg.mag.y = mag_y;
   imuDataMsg.mag.z = mag_z;
+  for (std::size_t row = 0; row < 3; ++row) {
+    for (std::size_t column = 0; column < 3; ++column) {
+      imuDataMsg.mag_covariance[row * 3 + column] =
+        configurations_.mag_measurement_covariance[row][column];
+    }
+  }
   publisher_->publish(imuDataMsg);
 }
 

@@ -1,6 +1,4 @@
-from math import cos
-from math import sin
-from math import sqrt
+from math import cos, sin, sqrt
 
 class Quaternion:
     def __init__(self, w: float, x: float, y: float, z: float):
@@ -41,8 +39,20 @@ class Quaternion:
         return Quaternion(self.w / mag, self.x / mag, self.y / mag, self.z / mag)
 
     def multiply(self, other: 'Quaternion'):
-        w = self.w * other.w - self.x * other.x - self.y * other.y - self.z * other.z
-        x = self.w * other.x + self.x * other.w + self.y * other.z - self.z * other.y
-        y = self.w * other.y - self.x * other.z + self.y * other.w + self.z * other.x
-        z = self.w * other.z + self.x * other.y - self.y * other.x + self.z * other.w
-        return Quaternion(w, x, y, z)
+        w1, x1, y1, z1 = self.w, self.x, self.y, self.z
+        w2, x2, y2, z2 = other.w, other.x, other.y, other.z
+        return Quaternion(
+            w1 * w2 - x1 * x2 - y1 * y2 - z1 * z2,
+            w1 * x2 + x1 * w2 + y1 * z2 - z1 * y2,
+            w1 * y2 - x1 * z2 + y1 * w2 + z1 * x2,
+            w1 * z2 + x1 * y2 - y1 * x2 + z1 * w2
+        )
+
+    def get_rotation_matrix(self):
+        """Returns the rotation matrix corresponding to this quaternion."""
+        w, x, y, z = self.w, self.x, self.y, self.z
+        return [
+            [1 - 2 * (y**2 + z**2), 2 * (x * y - z * w), 2 * (x * z + y * w)],
+            [2 * (x * y + z * w), 1 - 2 * (x**2 + z**2), 2 * (y * z - x * w)],
+            [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x**2 + y**2)]
+        ]

@@ -1,11 +1,16 @@
+from pathlib import Path
 from setuptools import find_packages, setup
 
 package_name = 'state_estimator'
+project_root = Path(__file__).resolve().parents[2]
+packages = find_packages(exclude=['test']) + ['utils', 'utils.linear_algebra']
 
 setup(
     name=package_name,
     version='0.0.0',
-    packages=find_packages(exclude=['test']),
+    packages=packages,
+    package_dir={'utils': str(project_root / 'utils')},
+    py_modules=['kalman_filter_node'],
     data_files=[
         ('share/ament_index/resource_index/packages',
             ['resource/' + package_name]),
@@ -24,7 +29,7 @@ setup(
     },
     entry_points={
         'console_scripts': [
-            'kalman_filter_node = state_estimator.kalman_filter_node:main'
+            'state_estimator_node = kalman_filter_node:main'
         ],
     },
 )

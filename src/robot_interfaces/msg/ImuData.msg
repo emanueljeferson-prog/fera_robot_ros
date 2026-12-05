@@ -6,3 +6,5 @@ builtin_interfaces/Time timestamp
 Vector3D accel
 Vector3D gyro
 Vector3D mag
+# Covariance of the calibrated magnetometer vector, row-major.
+float64[9] mag_covariance
