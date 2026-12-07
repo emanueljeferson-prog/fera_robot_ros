@@ -2,3 +2,4 @@ build/
 firmware/
 log/
 install/
+robot_data.db

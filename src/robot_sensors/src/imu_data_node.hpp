@@ -13,9 +13,13 @@ public:
 private:
   bool configured;
   void requestImuConfigurations();
+  void publishImuData();
   rclcpp::Subscription<robot_interfaces::msg::SensorData>::SharedPtr subscription_;
   rclcpp::Publisher<robot_interfaces::msg::ImuData>::SharedPtr publisher_;
   rclcpp::Client<robot_interfaces::srv::GetImuConfigurations>::SharedPtr imuConfigurationsClient_;
   rclcpp::TimerBase::SharedPtr configurationRequestTimer_;
+  rclcpp::TimerBase::SharedPtr imuPublicationTimer_;
+  robot_interfaces::msg::SensorData::SharedPtr latestSensorData_;
+  bool hasNewSensorData_{false};
   robot_models::configurations configurations_{};
 };

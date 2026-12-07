@@ -11,10 +11,13 @@ float64 gyro_offset_x
 float64 gyro_offset_y
 float64 gyro_offset_z
 float64 gyro_scale
+# Sample covariance matrices calculated from complete rows in imu, row-major.
+float64[9] accel_measurement_covariance
+float64[9] gyro_measurement_covariance
 
 float64 mag_offset_x
 float64 mag_offset_y
 float64 mag_offset_z
 float64 mag_scale
 float64[9] mag_soft_iron_matrix
-float64[9] mag_measurement_covariance
+float64[9] orientation_measurement_covariance

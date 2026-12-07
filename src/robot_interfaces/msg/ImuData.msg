@@ -1,10 +1,10 @@
 # Calibrated IMU data message
-# This message contains calibrated IMU data, including orientation, angular velocity, and linear acceleration.
+# This message contains calibrated IMU orientation, angular velocity, and magnetic field.
 # Data Timestamp
 builtin_interfaces/Time timestamp
 # Data
-Vector3D accel
 Vector3D gyro
-Vector3D mag
-# Covariance of the calibrated magnetometer vector, row-major.
-float64[9] mag_covariance
+Vector3D orientation
+# Sample covariance matrices of calibrated sensor measurements, row-major.
+float64[9] gyro_covariance
+float64[9] orientation_covariance

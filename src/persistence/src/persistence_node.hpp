@@ -22,9 +22,8 @@ private:
     std::condition_variable condition_;
     std::atomic<bool> running_;
     std::unique_ptr<Database> db;
-    robot_models::configurations imuConfigurations_{};
-    bool imuConfigurationsAvailable_{false};
+    std::mutex databaseMutex_;
     std::queue<robot_models::sensor_data> dataQueue;
-    //rclcpp::Subscription<robot_interfaces::msg::SensorData>::SharedPtr subscription_;
+    rclcpp::Subscription<robot_interfaces::msg::SensorData>::SharedPtr subscription_;
     rclcpp::Service<robot_interfaces::srv::GetImuConfigurations>::SharedPtr imuConfigurationsService_;
 };

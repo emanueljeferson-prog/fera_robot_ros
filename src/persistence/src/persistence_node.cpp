@@ -5,48 +5,57 @@ PersistenceNode::PersistenceNode() : Node("persistence_node"), running_(true) {
     if (!db->connectDatabase("robot_data.db")) {
         throw std::runtime_error("Failed to connect to robot_data.db");
     }
-    imuConfigurationsAvailable_ = db->getImuConfigurations(imuConfigurations_);
     imuConfigurationsService_ = this->create_service<robot_interfaces::srv::GetImuConfigurations>(
         "get_imu_configurations",
         std::bind(
             &PersistenceNode::getImuConfigurations, this,
             std::placeholders::_1, std::placeholders::_2));
-    //subscription_ =
-    //    this->create_subscription<robot_interfaces
-    //    ::msg
-    //    ::SensorData>("sensor_data", 10, std::bind(&PersistenceNode::sensorDataCallback, this, std::placeholders::_1));
-    //worker_ = std::thread(&PersistenceNode::databaseWorker, this);
+    subscription_ = this->create_subscription<robot_interfaces::msg::SensorData>(
+        "sensor_data", 10,
+        std::bind(&PersistenceNode::sensorDataCallback, this, std::placeholders::_1));
+    worker_ = std::thread(&PersistenceNode::databaseWorker, this);
 }
 
 void PersistenceNode::getImuConfigurations(
     const std::shared_ptr<robot_interfaces::srv::GetImuConfigurations::Request> request,
     std::shared_ptr<robot_interfaces::srv::GetImuConfigurations::Response> response) {
     (void)request;
-    response->success = imuConfigurationsAvailable_;
-    if (!imuConfigurationsAvailable_) {
-        response->message = "IMU configurations unavailable; initialize the database with create_db.py";
-        return;
+    robot_models::configurations configurations{};
+    {
+        std::lock_guard<std::mutex> lock(databaseMutex_);
+        if (!db->getImuConfigurations(configurations)) {
+            response->success = false;
+            response->message =
+                "IMU configurations or covariance unavailable; initialize the database "
+                "and record at least two complete IMU samples";
+            return;
+        }
     }
 
-    response->message = "IMU configurations loaded";
-    response->accel_offset_x = imuConfigurations_.accel_offset_x;
-    response->accel_offset_y = imuConfigurations_.accel_offset_y;
-    response->accel_offset_z = imuConfigurations_.accel_offset_z;
-    response->accel_scale = imuConfigurations_.accel_scale;
-    response->gyro_offset_x = imuConfigurations_.gyro_offset_x;
-    response->gyro_offset_y = imuConfigurations_.gyro_offset_y;
-    response->gyro_offset_z = imuConfigurations_.gyro_offset_z;
-    response->gyro_scale = imuConfigurations_.gyro_scale;
-    response->mag_offset_x = imuConfigurations_.mag_offset_x;
-    response->mag_offset_y = imuConfigurations_.mag_offset_y;
-    response->mag_offset_z = imuConfigurations_.mag_offset_z;
-    response->mag_scale = imuConfigurations_.mag_scale;
+    response->success = true;
+    response->message = "IMU configurations and covariances loaded from robot_data.db";
+    response->accel_offset_x = configurations.accel_offset_x;
+    response->accel_offset_y = configurations.accel_offset_y;
+    response->accel_offset_z = configurations.accel_offset_z;
+    response->accel_scale = configurations.accel_scale;
+    response->gyro_offset_x = configurations.gyro_offset_x;
+    response->gyro_offset_y = configurations.gyro_offset_y;
+    response->gyro_offset_z = configurations.gyro_offset_z;
+    response->gyro_scale = configurations.gyro_scale;
+    response->mag_offset_x = configurations.mag_offset_x;
+    response->mag_offset_y = configurations.mag_offset_y;
+    response->mag_offset_z = configurations.mag_offset_z;
+    response->mag_scale = configurations.mag_scale;
     for (std::size_t row = 0; row < 3; ++row) {
         for (std::size_t column = 0; column < 3; ++column) {
+            response->accel_measurement_covariance[row * 3 + column] =
+                configurations.accel_measurement_covariance[row][column];
+            response->gyro_measurement_covariance[row * 3 + column] =
+                configurations.gyro_measurement_covariance[row][column];
             response->mag_soft_iron_matrix[row * 3 + column] =
-                imuConfigurations_.mag_soft_iron_matrix[row][column];
-            response->mag_measurement_covariance[row * 3 + column] =
-                imuConfigurations_.mag_measurement_covariance[row][column];
+                configurations.mag_soft_iron_matrix[row][column];
+            response->orientation_measurement_covariance[row * 3 + column] =
+                configurations.orientation_measurement_covariance[row][column];
         }
     }
 }
@@ -96,9 +105,12 @@ void PersistenceNode::databaseWorker() {
         auto data = dataQueue.front();
         dataQueue.pop();
         lock.unlock();
-        db->insertImuData(data.imu_data);
-        db->insertOdometryData(data.odometry_data);
-        db->insertBatteryData(data.battery_data);
+        {
+            std::lock_guard<std::mutex> databaseLock(databaseMutex_);
+            db->insertImuData(data.imu_data);
+            db->insertOdometryData(data.odometry_data);
+            db->insertBatteryData(data.battery_data);
+        }
     }
 }
 

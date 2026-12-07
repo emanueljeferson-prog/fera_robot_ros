@@ -28,6 +28,11 @@ target_link_libraries(imu_data_node yaml-cpp)
 
 install(TARGETS imu_data_node
   DESTINATION lib/${PROJECT_NAME})
+install(PROGRAMS src/imu_plot_node.py
+  DESTINATION lib/${PROJECT_NAME}
+  RENAME imu_plot_node)
+install(DIRECTORY launch
+  DESTINATION share/${PROJECT_NAME})
 install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/../../configurations.yaml"
   DESTINATION share/${PROJECT_NAME})
 

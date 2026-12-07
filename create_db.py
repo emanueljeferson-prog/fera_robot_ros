@@ -55,8 +55,8 @@ MATRIX_FIELDS = tuple(
     for column in range(3)
 )
 
-MAG_MEASUREMENT_COVARIANCE_FIELDS = tuple(
-    f"mag_measurement_covariance_{row}{column}"
+orientation_measurement__COVARIANCE_FIELDS = tuple(
+    f"orientation_measurement__covariance_{row}{column}"
     for row in range(3)
     for column in range(3)
 )
@@ -143,15 +143,15 @@ SCHEMA = {
             mag_soft_iron_20 REAL NOT NULL,
             mag_soft_iron_21 REAL NOT NULL,
             mag_soft_iron_22 REAL NOT NULL,
-            mag_measurement_covariance_00 REAL NOT NULL,
-            mag_measurement_covariance_01 REAL NOT NULL,
-            mag_measurement_covariance_02 REAL NOT NULL,
-            mag_measurement_covariance_10 REAL NOT NULL,
-            mag_measurement_covariance_11 REAL NOT NULL,
-            mag_measurement_covariance_12 REAL NOT NULL,
-            mag_measurement_covariance_20 REAL NOT NULL,
-            mag_measurement_covariance_21 REAL NOT NULL,
-            mag_measurement_covariance_22 REAL NOT NULL
+            orientation_measurement__covariance_00 REAL NOT NULL,
+            orientation_measurement__covariance_01 REAL NOT NULL,
+            orientation_measurement__covariance_02 REAL NOT NULL,
+            orientation_measurement__covariance_10 REAL NOT NULL,
+            orientation_measurement__covariance_11 REAL NOT NULL,
+            orientation_measurement__covariance_12 REAL NOT NULL,
+            orientation_measurement__covariance_20 REAL NOT NULL,
+            orientation_measurement__covariance_21 REAL NOT NULL,
+            orientation_measurement__covariance_22 REAL NOT NULL
         );
     """,
 }
@@ -216,12 +216,12 @@ def load_configurations(config_path: str | Path) -> dict[str, float]:
                     )
                 values[f"mag_soft_iron_{row_index}{column_index}"] = float(value)
 
-    covariance = configuration.get("mag_measurement_covariance")
+    covariance = configuration.get("orientation_measurement__covariance")
     if not isinstance(covariance, list) or len(covariance) != 3:
-        raise ValueError("mag_measurement_covariance deve ser uma matriz 3x3")
+        raise ValueError("orientation_measurement__covariance deve ser uma matriz 3x3")
     for row_index, row in enumerate(covariance):
         if not isinstance(row, list) or len(row) != 3:
-            raise ValueError("mag_measurement_covariance deve ser uma matriz 3x3")
+            raise ValueError("orientation_measurement__covariance deve ser uma matriz 3x3")
         for column_index, value in enumerate(row):
             if (
                 isinstance(value, bool)
@@ -229,10 +229,10 @@ def load_configurations(config_path: str | Path) -> dict[str, float]:
                 or not math.isfinite(float(value))
             ):
                 raise ValueError(
-                    "mag_measurement_covariance deve conter somente números finitos"
+                    "orientation_measurement__covariance deve conter somente números finitos"
                 )
             values[
-                f"mag_measurement_covariance_{row_index}{column_index}"
+                f"orientation_measurement__covariance_{row_index}{column_index}"
             ] = float(value)
 
     return values
@@ -244,7 +244,7 @@ def insert_configurations(
     columns = (
         *CONFIGURATION_FIELDS,
         *MATRIX_FIELDS,
-        *MAG_MEASUREMENT_COVARIANCE_FIELDS,
+        *orientation_measurement__COVARIANCE_FIELDS,
     )
     placeholders = ", ".join("?" for _ in columns)
     updates = ", ".join(
@@ -264,7 +264,7 @@ def ensure_configuration_columns(cursor: sqlite3.Cursor) -> None:
     existing_columns = {
         row[1] for row in cursor.execute("PRAGMA table_info(configurations)")
     }
-    for column in MAG_MEASUREMENT_COVARIANCE_FIELDS:
+    for column in orientation_measurement__COVARIANCE_FIELDS:
         if column not in existing_columns:
             cursor.execute(
                 f"ALTER TABLE configurations ADD COLUMN {column} REAL NOT NULL DEFAULT 0.0"

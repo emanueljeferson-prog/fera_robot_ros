@@ -1,6 +1,82 @@
 #include "data_base.hpp"
 #include "rclcpp/rclcpp.hpp"
 
+#include <array>
+#include <cmath>
+#include <cstddef>
+
+namespace {
+
+using Vector3 = std::array<double, 3>;
+using Matrix3 = std::array<std::array<double, 3>, 3>;
+
+class CovarianceAccumulator {
+public:
+    void add(const Vector3& sample) {
+        // Welford's algorithm avoids subtracting two large nearly equal sums.
+        ++count_;
+        Vector3 delta{};
+        Vector3 deltaAfterUpdate{};
+        for (std::size_t axis = 0; axis < 3; ++axis) {
+            delta[axis] = sample[axis] - mean_[axis];
+            mean_[axis] += delta[axis] / static_cast<double>(count_);
+            deltaAfterUpdate[axis] = sample[axis] - mean_[axis];
+        }
+        for (std::size_t row = 0; row < 3; ++row) {
+            for (std::size_t column = 0; column < 3; ++column) {
+                sumProducts_[row][column] += delta[row] * deltaAfterUpdate[column];
+            }
+        }
+    }
+
+    bool getCovariance(Matrix3& covariance) const {
+        if (count_ < 2) {
+            return false;
+        }
+        for (std::size_t row = 0; row < 3; ++row) {
+            for (std::size_t column = 0; column < 3; ++column) {
+                covariance[row][column] =
+                    sumProducts_[row][column] / static_cast<double>(count_ - 1);
+            }
+        }
+        return true;
+    }
+
+private:
+    std::size_t count_{0};
+    Vector3 mean_{};
+    Matrix3 sumProducts_{};
+};
+
+Matrix3 scaleCovariance(const Matrix3& covariance, double scale) {
+    Matrix3 scaled{};
+    const double varianceScale = scale * scale;
+    for (std::size_t row = 0; row < 3; ++row) {
+        for (std::size_t column = 0; column < 3; ++column) {
+            scaled[row][column] = covariance[row][column] / varianceScale;
+        }
+    }
+    return scaled;
+}
+
+Matrix3 transformCovariance(const Matrix3& covariance, const Matrix3& transform) {
+    Matrix3 transformed{};
+    for (std::size_t row = 0; row < 3; ++row) {
+        for (std::size_t column = 0; column < 3; ++column) {
+            for (std::size_t left = 0; left < 3; ++left) {
+                for (std::size_t right = 0; right < 3; ++right) {
+                    transformed[row][column] +=
+                        transform[row][left] * covariance[left][right] *
+                        transform[column][right];
+                }
+            }
+        }
+    }
+    return transformed;
+}
+
+}  // namespace
+
 Database::Database() {}
 
 Database::~Database() {
@@ -27,12 +103,7 @@ bool Database::getImuConfigurations(robot_models::configurations& config) {
         "mag_offset_x, mag_offset_y, mag_offset_z, mag_scale, "
         "mag_soft_iron_00, mag_soft_iron_01, mag_soft_iron_02, "
         "mag_soft_iron_10, mag_soft_iron_11, mag_soft_iron_12, "
-        "mag_soft_iron_20, mag_soft_iron_21, mag_soft_iron_22, "
-        "mag_measurement_covariance_00, mag_measurement_covariance_01, "
-        "mag_measurement_covariance_02, mag_measurement_covariance_10, "
-        "mag_measurement_covariance_11, mag_measurement_covariance_12, "
-        "mag_measurement_covariance_20, mag_measurement_covariance_21, "
-        "mag_measurement_covariance_22 "
+        "mag_soft_iron_20, mag_soft_iron_21, mag_soft_iron_22 "
         "FROM configurations WHERE id = 1;";
     sqlite3_stmt* statement = nullptr;
     if (sqlite3_prepare_v2(db, sql, -1, &statement, nullptr) != SQLITE_OK) {
@@ -68,12 +139,85 @@ bool Database::getImuConfigurations(robot_models::configurations& config) {
         for (std::size_t column = 0; column < 3; ++column) {
             config.mag_soft_iron_matrix[row][column] =
                 sqlite3_column_double(statement, 12 + row * 3 + column);
-            config.mag_measurement_covariance[row][column] =
-                sqlite3_column_double(statement, 21 + row * 3 + column);
         }
     }
-
     sqlite3_finalize(statement);
+
+    if (!std::isfinite(config.accel_scale) || config.accel_scale == 0.0 ||
+        !std::isfinite(config.gyro_scale) || config.gyro_scale == 0.0 ||
+        !std::isfinite(config.mag_scale) || config.mag_scale == 0.0) {
+        RCLCPP_ERROR(
+            rclcpp::get_logger("Database"),
+            "IMU scale values in configurations must be finite and non-zero");
+        return false;
+    }
+
+    const char* covarianceSql =
+        "SELECT accel_x, accel_y, accel_z, gyro_x, gyro_y, gyro_z, "
+        "mag_x, mag_y, mag_z FROM imu "
+        "WHERE accel_x IS NOT NULL AND accel_y IS NOT NULL AND accel_z IS NOT NULL "
+        "AND gyro_x IS NOT NULL AND gyro_y IS NOT NULL AND gyro_z IS NOT NULL "
+        "AND mag_x IS NOT NULL AND mag_y IS NOT NULL AND mag_z IS NOT NULL;";
+    if (sqlite3_prepare_v2(db, covarianceSql, -1, &statement, nullptr) != SQLITE_OK) {
+        RCLCPP_ERROR(
+            rclcpp::get_logger("Database"), "Failed to query IMU samples: %s",
+            sqlite3_errmsg(db));
+        return false;
+    }
+
+    CovarianceAccumulator accelAccumulator;
+    CovarianceAccumulator gyroAccumulator;
+    CovarianceAccumulator magAccumulator;
+    int stepResult = SQLITE_OK;
+    while ((stepResult = sqlite3_step(statement)) == SQLITE_ROW) {
+        accelAccumulator.add({
+            sqlite3_column_double(statement, 0),
+            sqlite3_column_double(statement, 1),
+            sqlite3_column_double(statement, 2)});
+        gyroAccumulator.add({
+            sqlite3_column_double(statement, 3),
+            sqlite3_column_double(statement, 4),
+            sqlite3_column_double(statement, 5)});
+        magAccumulator.add({
+            sqlite3_column_double(statement, 6),
+            sqlite3_column_double(statement, 7),
+            sqlite3_column_double(statement, 8)});
+    }
+    sqlite3_finalize(statement);
+    if (stepResult != SQLITE_DONE) {
+        RCLCPP_ERROR(
+            rclcpp::get_logger("Database"), "Failed while reading IMU samples: %s",
+            sqlite3_errmsg(db));
+        return false;
+    }
+
+    Matrix3 accelRawCovariance{};
+    Matrix3 gyroRawCovariance{};
+    Matrix3 magRawCovariance{};
+    if (!accelAccumulator.getCovariance(accelRawCovariance) ||
+        !gyroAccumulator.getCovariance(gyroRawCovariance) ||
+        !magAccumulator.getCovariance(magRawCovariance)) {
+        RCLCPP_WARN(
+            rclcpp::get_logger("Database"),
+            "At least two complete IMU samples are required to calculate covariance");
+        return false;
+    }
+
+    config.accel_measurement_covariance =
+        scaleCovariance(accelRawCovariance, config.accel_scale);
+    config.gyro_measurement_covariance =
+        scaleCovariance(gyroRawCovariance, config.gyro_scale);
+
+    Matrix3 magTransform{};
+    for (std::size_t row = 0; row < 3; ++row) {
+        for (std::size_t column = 0; column < 3; ++column) {
+            magTransform[row][column] =
+                config.mag_soft_iron_matrix[row][column] / config.mag_scale;
+        }
+    }
+    config.orientation_measurement_covariance =
+        transformCovariance(magRawCovariance, magTransform);
+
     return true;
 }
 
